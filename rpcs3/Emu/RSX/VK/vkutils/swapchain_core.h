@@ -24,9 +24,9 @@ namespace vk
 		u32 m_height = 0;
 
 	public:
-		swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height);
+		swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height, bool stereo = false);
 
-		void do_dma_transfer(command_buffer& cmd);
+		void do_dma_transfer(command_buffer& cmd, u32 eye = 0);
 
 		u32 get_required_memory_size() const;
 
@@ -62,6 +62,9 @@ namespace vk
 		virtual void end_frame(command_buffer& cmd, u32 index) = 0;
 		virtual VkResult present(VkSemaphore semaphore, u32 index) = 0;
 		virtual VkImageLayout get_optimal_present_layout() const = 0;
+
+		virtual bool sequential() const { return false; }
+		virtual void capture_left(command_buffer&, u32) {}
 
 		virtual bool supports_automatic_wm_reports() const
 		{

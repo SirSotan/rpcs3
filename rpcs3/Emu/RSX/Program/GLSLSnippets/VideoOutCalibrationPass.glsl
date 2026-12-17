@@ -80,6 +80,12 @@ vec4 anaglyph_stereo_image()
 
 vec4 read_source()
 {
+	// Internal Vulkan calibration passes, one full-resolution image per eye.
+	if (stereo_display_mode == 11)
+		return texture(fs0, stereo_image_count == 1 ? tc0 * left_single_matrix : tc0);
+	if (stereo_display_mode == 12)
+		return stereo_image_count == 1 ? texture(fs0, tc0 * left_single_matrix + right_single_matrix) : texture(fs1, tc0);
+
 	if (stereo_display_mode == STEREO_MODE_DISABLED)
 	{
 		return texture(fs0, tc0);

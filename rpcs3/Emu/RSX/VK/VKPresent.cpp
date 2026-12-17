@@ -157,6 +157,10 @@ void VKGSRender::present(vk::frame_context_t *ctx)
 	// Partial CS flush
 	ctx->swap_command_buffer->flush();
 
+	// Submission alone does not make the host-visible pair safe to read.
+	if (m_swapchain->sequential() && ctx->swap_command_buffer->wait(FRAME_PRESENT_TIMEOUT) != VK_SUCCESS)
+		swapchain_unavailable = true;
+
 	if (!swapchain_unavailable)
 	{
 		switch (VkResult error = m_swapchain->present(ctx->present_wait_semaphore, ctx->present_image))
@@ -898,9 +902,24 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 			direct_fbo = vk::get_framebuffer(*m_device, m_swapchain_dims.width, m_swapchain_dims.height, VK_FALSE, single_target_pass, m_swapchain->get_surface_format(), target_image);
 			direct_fbo->add_ref();
 
-			vk::get_overlay_pass<vk::video_out_calibration_pass>()->run(
-				*m_current_command_buffer, areau(aspect_ratio), direct_fbo, calibration_src,
-				avconfig.gamma, !use_full_rgb_range_output, avconfig.stereo_enabled, single_target_pass);
+			const bool sequential = m_swapchain->sequential() && avconfig.stereo_enabled &&
+				g_cfg.video.stereo_render_mode == stereo_render_mode_options::pageflipping;
+			const auto calibrate = [&](int eye)
+			{
+				vk::get_overlay_pass<vk::video_out_calibration_pass>()->run(
+					*m_current_command_buffer, areau(aspect_ratio), direct_fbo, calibration_src,
+					avconfig.gamma, !use_full_rgb_range_output, avconfig.stereo_enabled, single_target_pass, eye);
+			};
+
+			if (sequential)
+			{
+				calibrate(0);
+				render_overlays(direct_fbo, areau(aspect_ratio));
+				vk::change_image_layout(*m_current_command_buffer, target_image, target_layout, present_layout, subresource_range);
+				m_swapchain->capture_left(*m_current_command_buffer, m_current_frame->present_image);
+				vk::change_image_layout(*m_current_command_buffer, target_image, present_layout, target_layout, subresource_range);
+			}
+			calibrate(sequential ? 1 : -1);
 
 			direct_fbo->release();
 		}

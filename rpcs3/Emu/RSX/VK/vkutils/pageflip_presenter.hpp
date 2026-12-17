@@ -1,0 +1,253 @@
+#pragma once
+
+#include "pageflip_clock.h"
+
+#include <d3d11.h>
+#include <dxgi1_3.h>
+#include <wrl/client.h>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <vector>
+#include <cstring>
+
+#ifdef _MSC_VER
+#pragma comment(lib, "d3d11.lib")
+#endif
+
+namespace vk
+{
+	// The presentation thread owns all DXGI and immediate-context calls.
+	// No Vulkan mapping, fence or renderer pointer crosses the mailbox.
+	class pageflip_presenter
+	{
+		struct frame
+		{
+			std::vector<std::uint32_t> pixels;
+			bool stereo = false;
+			bool invert = false;
+		};
+
+		std::mutex mutex;
+		frame pending;
+		frame staging;
+		bool ready = false;
+		std::atomic<bool> stopping{false};
+		std::atomic<bool> failed{false};
+		std::thread worker;
+
+		static void mark(std::uint32_t* pixels, UINT width, UINT height, bool right)
+		{
+			const char* glyph = right ? "111101111110101" : "100100100100111";
+			for (UINT y = 0; y < 56 && y < height; ++y)
+			{
+				for (UINT x = 0; x < 40 && x < width; ++x)
+				{
+					const bool ink = x >= 8 && x < 32 && y >= 8 && y < 48 &&
+						glyph[(y / 8 - 1) * 3 + x / 8 - 1] == '1';
+					pixels[y * width + x] = ink ? 0xffffffffu : 0xff000000u;
+				}
+			}
+		}
+
+		HRESULT run(HWND window, UINT width, UINT height)
+		{
+			using Microsoft::WRL::ComPtr;
+			ComPtr<ID3D11Device> device;
+			ComPtr<ID3D11DeviceContext> context;
+			ComPtr<IDXGIDevice> dxgi;
+			ComPtr<IDXGIAdapter> adapter;
+			ComPtr<IDXGIFactory2> factory;
+			ComPtr<IDXGISwapChain1> chain;
+			ComPtr<IDXGISwapChain2> timed;
+			ComPtr<ID3D11Texture2D> back;
+			ComPtr<ID3D11Texture2D> eyes[2];
+
+			HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+				nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
+			if (FAILED(hr) || FAILED(hr = device.As(&dxgi)) || FAILED(hr = dxgi->GetAdapter(&adapter)) ||
+				FAILED(hr = adapter->GetParent(IID_PPV_ARGS(&factory))))
+				return hr;
+
+			DXGI_SWAP_CHAIN_DESC1 desc{};
+			desc.Width = width;
+			desc.Height = height;
+			desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+			desc.SampleDesc.Count = 1;
+			desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+			desc.BufferCount = 2;
+			desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+			desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+			if (FAILED(hr = factory->CreateSwapChainForHwnd(device.Get(), window, &desc, nullptr, nullptr, &chain)) ||
+				FAILED(hr = chain.As(&timed)) || FAILED(hr = timed->SetMaximumFrameLatency(1)) ||
+				FAILED(hr = chain->GetBuffer(0, IID_PPV_ARGS(&back))))
+				return hr;
+
+			factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+			D3D11_TEXTURE2D_DESC texture{};
+			back->GetDesc(&texture);
+			texture.MiscFlags = 0;
+			texture.BindFlags = 0;
+			for (auto& eye : eyes)
+			{
+				if (FAILED(hr = device->CreateTexture2D(&texture, nullptr, &eye)))
+					return hr;
+			}
+
+			const HANDLE latency = timed->GetFrameLatencyWaitableObject();
+			if (!latency)
+				return E_FAIL;
+
+			frame active;
+			pageflip_clock clock;
+			bool loaded = false;
+			bool feedback = false;
+			UINT submitted = 0;
+			UINT pairs = 0;
+			UINT repeats = 0;
+			UINT previous = 0;
+			UINT missed = 0;
+			ULONGLONG start = GetTickCount64();
+			UINT presents = 0;
+			hr = S_OK;
+			while (!stopping.load())
+			{
+				if (IsIconic(window) || !IsWindowVisible(window))
+				{
+					Sleep(30);
+					continue;
+				}
+
+				const DWORD wait = WaitForSingleObject(latency, 100);
+				if (wait == WAIT_TIMEOUT)
+					continue;
+				if (wait != WAIT_OBJECT_0)
+				{
+					hr = E_FAIL;
+					break;
+				}
+
+				DXGI_FRAME_STATISTICS stats{};
+				const HRESULT status = chain->GetFrameStatistics(&stats);
+				const bool valid = status == S_OK && stats.PresentCount && submitted - stats.PresentCount <= 8;
+				if (valid)
+				{
+					clock.observe(stats.PresentCount, stats.PresentRefreshCount, submitted, stats.SyncRefreshCount);
+					feedback = true;
+				}
+				else if (feedback || submitted == 1)
+				{
+					rsx_log.warning("Pageflip: DXGI feedback unavailable (0x%x), phase unverified", static_cast<UINT>(status));
+					feedback = false;
+				}
+
+				// Replace both eyes together, only at the start of a physical cycle.
+				bool upload = false;
+				if (!loaded || !clock.right())
+				{
+					std::lock_guard lock(mutex);
+					if (ready)
+					{
+						std::swap(active, pending);
+						ready = false;
+						upload = true;
+					}
+				}
+				if (upload)
+				{
+					for (UINT i = 0; i < (active.stereo ? 2u : 1u); ++i)
+						context->UpdateSubresource(eyes[i].Get(), 0, nullptr, active.pixels.data() + i * width * height, width * 4, 0);
+					loaded = true;
+					++pairs;
+				}
+				else if (!clock.right())
+				{
+					++repeats;
+				}
+
+				if (!loaded)
+					break;
+
+				const bool right = active.stereo && (clock.right() != active.invert);
+				context->CopyResource(back.Get(), eyes[right ? 1 : 0].Get());
+				hr = chain->Present(1, 0);
+				if (FAILED(hr))
+					break;
+				if (hr == DXGI_STATUS_OCCLUDED)
+				{
+					while (!stopping.load() && chain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED)
+						Sleep(50);
+					continue;
+				}
+
+				clock.advance();
+				if (FAILED(chain->GetLastPresentCount(&submitted)))
+					++submitted;
+				++presents;
+				if (valid && stats.PresentCount == submitted - 1)
+				{
+					const UINT delta = stats.PresentRefreshCount - previous;
+					if (previous && delta > 1 && delta < 1024)
+						missed += delta - 1;
+					previous = stats.PresentRefreshCount;
+				}
+				const auto now = GetTickCount64();
+				if (now - start >= 5000)
+				{
+					rsx_log.notice("Pageflip: %u presents in %u ms, %u updates, %u repeats, %u refresh gaps, %u phase corrections, feedback=%u",
+						presents, static_cast<UINT>(now - start), pairs, repeats, missed, clock.corrections, static_cast<UINT>(feedback));
+					presents = pairs = repeats = missed = clock.corrections = 0;
+					start = now;
+				}
+			}
+			CloseHandle(latency);
+			context->ClearState();
+			context->Flush();
+			return hr;
+		}
+
+	public:
+		~pageflip_presenter()
+		{
+			stopping = true;
+			if (worker.joinable())
+				worker.join();
+		}
+
+		bool publish(HWND window, UINT width, UINT height, const void* src, bool stereo, bool invert, bool markers)
+		{
+			if (failed.load())
+				return false;
+
+			const std::size_t area = static_cast<std::size_t>(width) * height;
+			staging.pixels.resize(area * (stereo ? 2 : 1));
+			std::memcpy(staging.pixels.data(), src, staging.pixels.size() * sizeof(std::uint32_t));
+			staging.stereo = stereo;
+			staging.invert = invert;
+			if (markers && stereo)
+			{
+				mark(staging.pixels.data(), width, height, false);
+				mark(staging.pixels.data() + area, width, height, true);
+			}
+			{
+				std::lock_guard lock(mutex);
+				std::swap(staging, pending);
+				ready = true;
+			}
+
+			if (!worker.joinable())
+			{
+				worker = std::thread([this, window, width, height]
+				{
+					const HRESULT result = run(window, width, height);
+					if (FAILED(result))
+					{
+						rsx_log.error("Pageflip: DXGI failed (0x%x)", static_cast<UINT>(result));
+						failed = true;
+					}
+				});
+			}
+			return true;
+		}
+	};
+}

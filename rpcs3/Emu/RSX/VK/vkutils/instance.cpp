@@ -365,6 +365,15 @@ namespace vk
 			present_possible = false;
 		}
 
+#ifdef _WIN32
+		if (g_cfg.video.stereo_enabled && g_cfg.video.stereo_render_mode == stereo_render_mode_options::pageflipping)
+		{
+			auto chain = new swapchain_pageflip(dev, umax, graphics_queue_idx, transfer_queue_idx);
+			chain->create(window_handle);
+			return chain;
+		}
+#endif
+
 		if (!present_possible)
 		{
 			//Native(sw) swapchain

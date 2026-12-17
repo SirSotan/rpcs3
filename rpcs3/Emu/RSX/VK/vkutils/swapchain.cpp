@@ -5,7 +5,7 @@
 namespace vk
 {
 	// Swapchain image RPCS3
-	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height)
+	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height, bool stereo)
 		:image(dev, memory_map.device_local, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_TYPE_2D, VK_FORMAT_B8G8R8A8_UNORM, width, height, 1, 1, 1,
 			VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL,
 			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN)
@@ -14,14 +14,14 @@ namespace vk
 		m_height = height;
 		current_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 
-		m_dma_buffer = std::make_unique<buffer>(dev, m_width * m_height * 4, memory_map.host_visible_coherent,
+		m_dma_buffer = std::make_unique<buffer>(dev, m_width * m_height * (stereo ? 8ull : 4ull), memory_map.host_visible_coherent,
 			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN);
 	}
 
-	void swapchain_image_RPCS3::do_dma_transfer(command_buffer& cmd)
+	void swapchain_image_RPCS3::do_dma_transfer(command_buffer& cmd, u32 eye)
 	{
 		VkBufferImageCopy copyRegion = {};
-		copyRegion.bufferOffset = 0;
+		copyRegion.bufferOffset = eye * get_required_memory_size();
 		copyRegion.bufferRowLength = m_width;
 		copyRegion.bufferImageHeight = m_height;
 		copyRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -79,7 +79,7 @@ namespace vk
 		swapchain_images.resize(preferred_count);
 		for (auto& img : swapchain_images)
 		{
-			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height);
+			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height, sequential());
 			img.first = false;
 		}
 	}

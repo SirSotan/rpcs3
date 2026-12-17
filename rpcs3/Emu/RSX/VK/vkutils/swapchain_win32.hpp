@@ -2,6 +2,8 @@
 
 #include "swapchain_core.h"
 #include "util/logs.hpp"
+#include "Emu/system_config.h"
+#include "pageflip_presenter.hpp"
 
 namespace vk
 {
@@ -89,6 +91,65 @@ namespace vk
 
 			src.first = false;
 			return VK_SUCCESS;
+		}
+	};
+
+	class swapchain_pageflip final : public native_swapchain_base
+	{
+		std::unique_ptr<pageflip_presenter> presenter;
+		bool pair_ready = false;
+
+	public:
+		using native_swapchain_base::native_swapchain_base;
+
+		void create(display_handle_t& handle) override { window_handle = handle; }
+		bool sequential() const override { return true; }
+
+		bool init() override
+		{
+			destroy(false);
+			if (!m_width || !m_height)
+				return false;
+			init_swapchain_images(dev, 3);
+			presenter = std::make_unique<pageflip_presenter>();
+			return true;
+		}
+
+		void destroy(bool full = true) override
+		{
+			presenter.reset();
+			swapchain_images.clear();
+			pair_ready = false;
+			if (full)
+				dev.destroy();
+		}
+
+		void capture_left(command_buffer& cmd, u32 index) override
+		{
+			swapchain_images[index].second->do_dma_transfer(cmd);
+			pair_ready = true;
+		}
+
+		void end_frame(command_buffer& cmd, u32 index) override
+		{
+			swapchain_images[index].second->do_dma_transfer(cmd, pair_ready ? 1 : 0);
+			VkMemoryBarrier barrier{};
+			barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+			barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+				0, 1, &barrier, 0, nullptr, 0, nullptr);
+		}
+
+		VkResult present(VkSemaphore, u32 index) override
+		{
+			auto& src = swapchain_images[index];
+			const bool ok = presenter->publish(window_handle, m_width, m_height, src.second->get_pixels(),
+				pair_ready, g_cfg.video.pageflip_invert.get(), g_cfg.video.pageflip_diagnostic.get());
+			src.second->free_pixels();
+			src.first = false;
+			pair_ready = false;
+			return ok ? VK_SUCCESS : VK_ERROR_OUT_OF_DATE_KHR;
 		}
 	};
 

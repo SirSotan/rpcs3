@@ -240,7 +240,7 @@ namespace vk
 
 		void run(vk::command_buffer& cmd, const areau& viewport, vk::framebuffer* target,
 			const rsx::simple_array<vk::viewable_image*>& src, f32 gamma, bool limited_rgb,
-			bool stereo_enabled, VkRenderPass render_pass);
+			bool stereo_enabled, VkRenderPass render_pass, int eye = -1);
 	};
 
 	// TODO: Replace with a proper manager
