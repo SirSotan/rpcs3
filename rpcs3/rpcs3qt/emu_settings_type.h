@@ -87,6 +87,8 @@ enum class emu_settings_type
 	StrictTextureFlushing,
 	ShaderPrecisionQuality,
 	StereoRenderEnabled,
+	PageflipInvert,
+	PageflipDiagnostic,
 	StereoRenderMode,
 	OpenXRRenderMode,
 	ScreenSize,

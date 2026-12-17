@@ -583,6 +583,13 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 
 	// 3D
 	EnhanceComboBox(emu_settings_type::StereoRenderMode, ui->stereoRenderMode, tooltips.settings.stereo_render_mode, ui->gb_stereo);
+	EnhanceCheckBox(emu_settings_type::PageflipInvert, ui->pageflipInvert, tr("Windows Vulkan only. Restart the game when entering or leaving pageflipping. Use a fixed display refresh rate."));
+	EnhanceCheckBox(emu_settings_type::PageflipDiagnostic, ui->pageflipDiagnostic, tr("Show a white L or R in each eye to check shutter phase."));
+	ui->pageflipInvert->hide();
+	ui->pageflipDiagnostic->hide();
+#ifndef _WIN32
+	ui->stereoRenderMode->removeItem(find_item(ui->stereoRenderMode, static_cast<int>(stereo_render_mode_options::pageflipping)));
+#endif
 	EnhanceCheckBox(emu_settings_type::StereoRenderEnabled, ui->stereoRenderEnabled, {});
 	m_emu_settings->EnhanceSpinBox(ui->sb_screen_size, emu_settings_type::ScreenSize);
 	if (game)
@@ -595,9 +602,14 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 			ui->stereoRenderEnabled->setEnabled(stereo_allowed);
 			ui->stereoRenderMode->setVisible(stereo_allowed && stereo_enabled);
 			ui->gb_screen_size->setVisible(stereo_allowed && stereo_enabled);
-			ui->gb_anaglyph_settings->setVisible(stereo_allowed && stereo_enabled);
+			const bool sequential = stereo_allowed && stereo_enabled && ui->stereoRenderMode->currentIndex() >= 0 &&
+				get_data(ui->stereoRenderMode, ui->stereoRenderMode->currentIndex()).second == static_cast<int>(stereo_render_mode_options::pageflipping);
+			ui->pageflipInvert->setVisible(sequential);
+			ui->pageflipDiagnostic->setVisible(sequential);
+			ui->gb_anaglyph_settings->setVisible(stereo_allowed && stereo_enabled && !sequential);
 		};
 		connect(ui->resBox, &QComboBox::currentIndexChanged, this, [enable_3D_modes](int){ enable_3D_modes(); });
+		connect(ui->stereoRenderMode, &QComboBox::currentIndexChanged, this, [enable_3D_modes](int){ enable_3D_modes(); });
 		connect(ui->stereoRenderEnabled, &QCheckBox::checkStateChanged, this, [enable_3D_modes](Qt::CheckState){ enable_3D_modes(); });
 		connect(ui->pb_anaglyph_settings, &QAbstractButton::clicked, [this]()
 		{

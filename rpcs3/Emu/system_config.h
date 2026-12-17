@@ -162,6 +162,8 @@ struct cfg_root : cfg::node
 		cfg::_bool relaxed_zcull_sync{ this, "Relaxed ZCULL Sync", false };
 		cfg::_bool force_hw_MSAA_resolve{ this, "Force Hardware MSAA Resolve", false, true };
 		cfg::_bool stereo_enabled{ this, "3D Display Enabled", false };
+		cfg::_bool pageflip_invert{ this, "Pageflipping Invert Eyes", false, true };
+		cfg::_bool pageflip_diagnostic{ this, "Pageflipping Eye Markers", false, true };
 		cfg::_enum<stereo_render_mode_options> stereo_render_mode{ this, "3D Display Mode", stereo_render_mode_options::disabled, true };
 		cfg::_enum<openxr_render_mode> openxr_rendering{ this, "OpenXR Render Mode", openxr_render_mode::disabled, true };
 		cfg::_int<10, 99> screen_size{ this, "Screen size in inches", 24, false };

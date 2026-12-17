@@ -114,6 +114,7 @@ const stereo_config::stereo_matrices& stereo_config::matrices() const
 	case stereo_render_mode_options::side_by_side:
 	case stereo_render_mode_options::over_under:
 	case stereo_render_mode_options::interlaced:
+	case stereo_render_mode_options::pageflipping:
 		break;
 	case stereo_render_mode_options::anaglyph_red_green:
 	case stereo_render_mode_options::anaglyph_red_blue:

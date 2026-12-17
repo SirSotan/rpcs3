@@ -373,6 +373,7 @@ enum class stereo_render_mode_options
 	anaglyph_trioscopic,
 	anaglyph_amber_blue,
 	anaglyph_custom,
+	pageflipping,
 };
 
 enum class openxr_render_mode
