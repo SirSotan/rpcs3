@@ -47,7 +47,9 @@ jobs:
       - name: Test display clock
         shell: pwsh
         run: |
-          clang++ -std=c++20 tests/pageflip_clock.cpp -o clock-test.exe
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          cl.exe /nologo /std:c++20 /EHsc tests\pageflip_clock.cpp /Fe:clock-test.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./clock-test.exe
 
