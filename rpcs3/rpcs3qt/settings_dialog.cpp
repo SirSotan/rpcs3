@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QScreen>
 #include <QShortcut>
+#include <QStandardItemModel>
 #include <QStyleFactory>
 
 #include "gui_settings.h"
@@ -876,6 +877,15 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 		const bool is_vulkan = (text == r_creator->Vulkan.name);
 		ui->asyncTextureStreaming->setEnabled(is_vulkan);
 		ui->vulkansched->setEnabled(is_vulkan);
+#ifdef _WIN32
+		const int sequential = find_item(ui->stereoRenderMode, static_cast<int>(stereo_render_mode_options::pageflipping));
+		if (auto* model = qobject_cast<QStandardItemModel*>(ui->stereoRenderMode->model()); model && sequential >= 0)
+		{
+			model->item(sequential)->setEnabled(is_vulkan);
+			if (!is_vulkan && ui->stereoRenderMode->currentIndex() == sequential)
+				ui->stereoRenderMode->setCurrentIndex(find_item(ui->stereoRenderMode, static_cast<int>(stereo_render_mode_options::disabled)));
+		}
+#endif
 	};
 
 	const auto apply_fsr_specific_options = [this]()

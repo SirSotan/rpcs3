@@ -44,6 +44,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test display clock
+        shell: pwsh
+        run: |
+          clang++ -std=c++20 tests/pageflip_clock.cpp -o clock-test.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./clock-test.exe
+
       - name: Setup NuGet
         uses: nuget/setup-nuget@v4
 
@@ -99,6 +106,9 @@ jobs:
         run: |
           mkdir -p "${{ env.BUILD_ARTIFACTSTAGINGDIRECTORY }}"
           .ci/deploy-windows.sh
+          test -s ./bin/rpcs3.exe
+          test -s "${BUILD_ARTIFACTSTAGINGDIRECTORY}/${BUILD}"
+          7z t "${BUILD_ARTIFACTSTAGINGDIRECTORY}/${BUILD}"
 
       - name: Upload artifacts (7z)
         uses: actions/upload-artifact@main

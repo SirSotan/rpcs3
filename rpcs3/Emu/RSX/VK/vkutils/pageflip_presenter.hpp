@@ -102,10 +102,21 @@ namespace vk
 			pageflip_clock clock;
 			bool loaded = false;
 			bool feedback = false;
+			UINT unverified = 0;
 			UINT submitted = 0;
 			UINT pairs = 0;
 			UINT repeats = 0;
 			UINT previous = 0;
+			UINT previous_id = 0;
+			UINT phase_errors = 0;
+			UINT verified = 0;
+			struct sample
+			{
+				UINT id = 0;
+				bool phase = false;
+				bool stereo = false;
+			};
+			sample history[16]{};
 			UINT missed = 0;
 			ULONGLONG start = GetTickCount64();
 			UINT presents = 0;
@@ -120,7 +131,11 @@ namespace vk
 
 				const DWORD wait = WaitForSingleObject(latency, 100);
 				if (wait == WAIT_TIMEOUT)
+				{
+					if (FAILED(hr = device->GetDeviceRemovedReason()))
+						break;
 					continue;
+				}
 				if (wait != WAIT_OBJECT_0)
 				{
 					hr = E_FAIL;
@@ -132,13 +147,33 @@ namespace vk
 				const bool valid = status == S_OK && stats.PresentCount && submitted - stats.PresentCount <= 8;
 				if (valid)
 				{
+					if (stats.PresentCount != previous_id)
+					{
+						const UINT elapsed = stats.PresentRefreshCount - previous;
+						const UINT count = stats.PresentCount - previous_id;
+						if (previous_id && count < 1024 && elapsed < 1024 && elapsed > count)
+							missed += elapsed - count;
+
+						const auto& shown = history[stats.PresentCount % 16];
+						if (shown.id == stats.PresentCount && shown.stereo)
+						{
+							++verified;
+							if (shown.phase != ((stats.PresentRefreshCount & 1) != 0))
+								++phase_errors;
+						}
+						previous_id = stats.PresentCount;
+						previous = stats.PresentRefreshCount;
+					}
 					clock.observe(stats.PresentCount, stats.PresentRefreshCount, submitted, stats.SyncRefreshCount);
 					feedback = true;
+					unverified = 0;
 				}
-				else if (feedback || submitted == 1)
+				else
 				{
-					rsx_log.warning("Pageflip: DXGI feedback unavailable (0x%x), phase unverified", static_cast<UINT>(status));
+					if (++unverified == 12)
+						rsx_log.warning("Pageflip: DXGI feedback unavailable (0x%x), phase unverified", static_cast<UINT>(status));
 					feedback = false;
+					previous_id = 0;
 				}
 
 				// Replace both eyes together, only at the start of a physical cycle.
@@ -168,7 +203,10 @@ namespace vk
 				if (!loaded)
 					break;
 
-				const bool right = active.stereo && (clock.right() != active.invert);
+				// Start in mono while the first statistics arrive. On systems without
+				// feedback, retain paced alternation but report it as unverified.
+				const bool alternate = active.stereo && (feedback || unverified >= 12);
+				const bool right = alternate && (clock.right() != active.invert);
 				context->CopyResource(back.Get(), eyes[right ? 1 : 0].Get());
 				hr = chain->Present(1, 0);
 				if (FAILED(hr))
@@ -180,23 +218,17 @@ namespace vk
 					continue;
 				}
 
-				clock.advance();
 				if (FAILED(chain->GetLastPresentCount(&submitted)))
 					++submitted;
+				history[submitted % 16] = {submitted, clock.right(), alternate};
+				clock.advance();
 				++presents;
-				if (valid && stats.PresentCount == submitted - 1)
-				{
-					const UINT delta = stats.PresentRefreshCount - previous;
-					if (previous && delta > 1 && delta < 1024)
-						missed += delta - 1;
-					previous = stats.PresentRefreshCount;
-				}
 				const auto now = GetTickCount64();
 				if (now - start >= 5000)
 				{
-					rsx_log.notice("Pageflip: %u presents in %u ms, %u updates, %u repeats, %u refresh gaps, %u phase corrections, feedback=%u",
-						presents, static_cast<UINT>(now - start), pairs, repeats, missed, clock.corrections, static_cast<UINT>(feedback));
-					presents = pairs = repeats = missed = clock.corrections = 0;
+					rsx_log.notice("Pageflip: %u presents in %u ms, %u updates, %u repeats, %u refresh gaps, %u phase corrections, %u/%u stereo phase errors, feedback=%u",
+						presents, static_cast<UINT>(now - start), pairs, repeats, missed, clock.corrections, phase_errors, verified, static_cast<UINT>(feedback));
+					presents = pairs = repeats = missed = clock.corrections = phase_errors = verified = 0;
 					start = now;
 				}
 			}
