@@ -5,7 +5,7 @@
 namespace vk
 {
 	// Swapchain image RPCS3
-	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height, bool stereo)
+	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height, bool stereo, bool gpu_only)
 		:image(dev, memory_map.device_local, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_TYPE_2D, VK_FORMAT_B8G8R8A8_UNORM, width, height, 1, 1, 1,
 			VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL,
 			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN)
@@ -13,6 +13,9 @@ namespace vk
 		m_width = width;
 		m_height = height;
 		current_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+		if (gpu_only)
+			return;
 
 		m_dma_buffer = std::make_unique<buffer>(dev, m_width * m_height * (stereo ? 8ull : 4ull), memory_map.host_visible_coherent,
 			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN);
@@ -79,7 +82,7 @@ namespace vk
 		swapchain_images.resize(preferred_count);
 		for (auto& img : swapchain_images)
 		{
-			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height, sequential());
+			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height, sequential(), gpu_pageflip());
 			img.first = false;
 		}
 	}

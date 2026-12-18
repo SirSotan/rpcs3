@@ -96,7 +96,17 @@ namespace vk
 
 	class swapchain_pageflip final : public native_swapchain_base
 	{
+		std::unique_ptr<pageflip_gpu> bridge;
 		std::unique_ptr<pageflip_presenter> presenter;
+		bool force_cpu = false;
+
+		void copy_gpu(command_buffer& cmd, u32 index, bool first, bool last)
+		{
+			auto& src = swapchain_images[index].second;
+			src->change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+			bridge->copy(cmd, cmd.get_queue_family(), src->value, first, last, cmd.acquire_keyed, cmd.release_keyed);
+			src->change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		}
 		bool pair_ready = false;
 
 	public:
@@ -104,12 +114,23 @@ namespace vk
 
 		void create(display_handle_t& handle) override { window_handle = handle; }
 		bool sequential() const override { return true; }
+		bool gpu_pageflip() const override { return bridge != nullptr; }
 
 		bool init() override
 		{
 			destroy(false);
 			if (!m_width || !m_height)
 				return false;
+			if (!force_cpu && dev.pageflip_interop())
+			{
+				bridge = std::make_unique<pageflip_gpu>();
+				if (!bridge->init(dev.gpu(), dev, m_width, m_height))
+					bridge.reset();
+			}
+			if (bridge)
+				rsx_log.notice("Pageflip: GPU sharing enabled (Vulkan -> D3D11), %ux%u", m_width, m_height);
+			else
+				rsx_log.warning("Pageflip: using CPU readback fallback");
 			init_swapchain_images(dev, 3);
 			presenter = std::make_unique<pageflip_presenter>();
 			return true;
@@ -118,6 +139,7 @@ namespace vk
 		void destroy(bool full = true) override
 		{
 			presenter.reset();
+			bridge.reset();
 			swapchain_images.clear();
 			pair_ready = false;
 			if (full)
@@ -126,12 +148,20 @@ namespace vk
 
 		void capture_left(command_buffer& cmd, u32 index) override
 		{
-			swapchain_images[index].second->do_dma_transfer(cmd);
+			if (bridge)
+				copy_gpu(cmd, index, true, false);
+			else
+				swapchain_images[index].second->do_dma_transfer(cmd);
 			pair_ready = true;
 		}
 
 		void end_frame(command_buffer& cmd, u32 index) override
 		{
+			if (bridge)
+			{
+				copy_gpu(cmd, index, !pair_ready, true);
+				return;
+			}
 			swapchain_images[index].second->do_dma_transfer(cmd, pair_ready ? 1 : 0);
 			VkMemoryBarrier barrier{};
 			barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -144,9 +174,20 @@ namespace vk
 		VkResult present(VkSemaphore, u32 index) override
 		{
 			auto& src = swapchain_images[index];
-			const bool ok = presenter->publish(window_handle, m_width, m_height, src.second->get_pixels(),
-				pair_ready, g_cfg.video.pageflip_invert.get(), g_cfg.video.pageflip_diagnostic.get());
-			src.second->free_pixels();
+			const bool invert = g_cfg.video.pageflip_invert.get();
+			const bool markers = g_cfg.video.pageflip_diagnostic.get();
+			bool ok;
+			if (bridge)
+			{
+				bridge->publish(pair_ready, invert, markers);
+				ok = presenter->start_gpu(window_handle, m_width, m_height, bridge.get());
+				force_cpu = !ok;
+			}
+			else
+			{
+				ok = presenter->publish(window_handle, m_width, m_height, src.second->get_pixels(), pair_ready, invert, markers);
+				src.second->free_pixels();
+			}
 			src.first = false;
 			pair_ready = false;
 			return ok ? VK_SUCCESS : VK_ERROR_OUT_OF_DATE_KHR;

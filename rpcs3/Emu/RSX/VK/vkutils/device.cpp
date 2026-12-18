@@ -595,6 +595,23 @@ namespace vk
 		}
 #endif
 
+#ifdef _WIN32
+		m_pageflip_interop = false;
+		if (g_cfg.video.stereo_enabled && g_cfg.video.stereo_render_mode == stereo_render_mode_options::pageflipping)
+		{
+			supported_extensions available(supported_extensions::device, nullptr, *pgpu);
+			if (available.is_supported(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME) &&
+				available.is_supported(VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME))
+			{
+				if (std::none_of(requested_extensions.begin(), requested_extensions.end(), [](const char* name)
+					{ return std::string_view(name) == VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME; }))
+					requested_extensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+				requested_extensions.push_back(VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME);
+				m_pageflip_interop = true;
+			}
+		}
+#endif
+
 		if (pgpu->optional_features_support.shader_stencil_export)
 		{
 			requested_extensions.push_back(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME);

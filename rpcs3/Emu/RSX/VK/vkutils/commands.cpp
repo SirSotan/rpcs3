@@ -141,6 +141,10 @@ namespace vk
 			is_pending = bool(submit_info.pfence);
 		}
 
+#ifdef _WIN32
+		submit_info.acquire_keyed = std::exchange(acquire_keyed, VK_NULL_HANDLE);
+		submit_info.release_keyed = std::exchange(release_keyed, VK_NULL_HANDLE);
+#endif
 		submit_info.commands = this->commands;
 		queue_submit(submit_info, flush);
 		clear_flags();

@@ -158,7 +158,7 @@ void VKGSRender::present(vk::frame_context_t *ctx)
 	ctx->swap_command_buffer->flush();
 
 	// Submission alone does not make the host-visible pair safe to read.
-	if (m_swapchain->sequential() && ctx->swap_command_buffer->wait(FRAME_PRESENT_TIMEOUT) != VK_SUCCESS)
+	if (m_swapchain->sequential() && !m_swapchain->gpu_pageflip() && ctx->swap_command_buffer->wait(FRAME_PRESENT_TIMEOUT) != VK_SUCCESS)
 		swapchain_unavailable = true;
 
 	if (!swapchain_unavailable)

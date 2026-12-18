@@ -154,6 +154,7 @@ namespace vk
 
 		VkQueue m_graphics_queue = VK_NULL_HANDLE;
 		VkQueue m_present_queue = VK_NULL_HANDLE;
+		bool m_pageflip_interop = false;
 		VkQueue m_transfer_queue = VK_NULL_HANDLE;
 
 		u32 m_graphics_queue_family = 0;
@@ -210,6 +211,7 @@ namespace vk
 		u64 get_descriptor_update_after_bind_support() const { return pgpu->descriptor_indexing_support.update_after_bind_mask; }
 		u32 get_descriptor_max_draw_calls() const { return pgpu->descriptor_max_draw_calls; }
 
+		bool pageflip_interop() const { return m_pageflip_interop; }
 		VkQueue get_present_queue() const { return m_present_queue; }
 		VkQueue get_graphics_queue() const { return m_graphics_queue; }
 		VkQueue get_transfer_queue() const { return m_transfer_queue; }

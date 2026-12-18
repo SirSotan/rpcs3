@@ -10,6 +10,9 @@
 #include <thread>
 #include <vector>
 #include <cstring>
+#ifdef VK_KHR_win32_keyed_mutex
+#include "pageflip_gpu.hpp"
+#endif
 
 #ifdef _MSC_VER
 #pragma comment(lib, "d3d11.lib")
@@ -35,6 +38,9 @@ namespace vk
 		std::atomic<bool> stopping{false};
 		std::atomic<bool> failed{false};
 		std::thread worker;
+#ifdef VK_KHR_win32_keyed_mutex
+		pageflip_gpu* gpu = nullptr;
+#endif
 
 		static void mark(std::uint32_t* pixels, UINT width, UINT height, bool right)
 		{
@@ -63,7 +69,16 @@ namespace vk
 			ComPtr<ID3D11Texture2D> back;
 			ComPtr<ID3D11Texture2D> eyes[2];
 
-			HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+			HRESULT hr = S_OK;
+#ifdef VK_KHR_win32_keyed_mutex
+			if (gpu)
+			{
+				device = gpu->d3d();
+				device->GetImmediateContext(&context);
+			}
+			else
+#endif
+			hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
 				nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
 			if (FAILED(hr) || FAILED(hr = device.As(&dxgi)) || FAILED(hr = dxgi->GetAdapter(&adapter)) ||
 				FAILED(hr = adapter->GetParent(IID_PPV_ARGS(&factory))))
@@ -178,6 +193,43 @@ namespace vk
 
 				// Replace both eyes together, only at the start of a physical cycle.
 				bool upload = false;
+#ifdef VK_KHR_win32_keyed_mutex
+				if (gpu && (!loaded || !clock.right()))
+				{
+					bool markers = false;
+					const auto deadline = GetTickCount64() + 2000;
+					do
+					{
+						hr = gpu->consume(context.Get(), eyes[0].Get(), eyes[1].Get(), active.stereo, active.invert, markers);
+						if (hr != S_FALSE || loaded || stopping.load())
+							break;
+						Sleep(1);
+					} while (GetTickCount64() < deadline);
+					if (FAILED(hr) || (!loaded && hr == S_FALSE))
+					{
+						hr = E_FAIL;
+						break;
+					}
+					if (hr == S_OK)
+					{
+						loaded = true;
+						++pairs;
+						if (markers && active.stereo)
+						{
+							const D3D11_BOX box{0, 0, 0, width < 40 ? width : 40, height < 56 ? height : 56, 1};
+							for (UINT i = 0; i < 2; ++i)
+							{
+								std::uint32_t glyph[40 * 56]{};
+								mark(glyph, 40, 56, i != 0);
+								context->UpdateSubresource(eyes[i].Get(), 0, &box, glyph, 160, 0);
+							}
+						}
+					}
+					else
+						++repeats;
+				}
+				else if (!gpu)
+#endif
 				if (!loaded || !clock.right())
 				{
 					std::lock_guard lock(mutex);
@@ -195,7 +247,11 @@ namespace vk
 					loaded = true;
 					++pairs;
 				}
-				else if (!clock.right())
+				else if (!clock.right()
+#ifdef VK_KHR_win32_keyed_mutex
+					&& !gpu
+#endif
+				)
 				{
 					++repeats;
 				}
@@ -267,6 +323,21 @@ namespace vk
 				ready = true;
 			}
 
+			return start(window, width, height);
+		}
+
+#ifdef VK_KHR_win32_keyed_mutex
+		bool start_gpu(HWND window, UINT width, UINT height, pageflip_gpu* bridge)
+		{
+			if (!worker.joinable())
+				gpu = bridge;
+			return !failed.load() && start(window, width, height);
+		}
+#endif
+
+	private:
+		bool start(HWND window, UINT width, UINT height)
+		{
 			if (!worker.joinable())
 			{
 				worker = std::thread([this, window, width, height]

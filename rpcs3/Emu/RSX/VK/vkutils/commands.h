@@ -37,6 +37,10 @@ namespace vk
 		std::array<VkPipelineStageFlags, 4> wait_stages {};
 		u32 wait_semaphores_count = 0;
 		u32 signal_semaphores_count = 0;
+#ifdef _WIN32
+		VkDeviceMemory acquire_keyed = VK_NULL_HANDLE;
+		VkDeviceMemory release_keyed = VK_NULL_HANDLE;
+#endif
 
 		queue_submit_t() = default;
 		queue_submit_t(VkQueue queue_, vk::fence* fence_)
@@ -98,6 +102,10 @@ namespace vk
 		u32 flags = 0;
 
 	public:
+#ifdef _WIN32
+		VkDeviceMemory acquire_keyed = VK_NULL_HANDLE;
+		VkDeviceMemory release_keyed = VK_NULL_HANDLE;
+#endif
 		command_buffer() = default;
 		~command_buffer() = default;
 

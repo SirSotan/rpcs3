@@ -42,6 +42,24 @@ namespace vk
 			.pSignalSemaphores = submit_info.signal_semaphores.data()
 		};
 
+#ifdef _WIN32
+		// Build the pointer chain here, after the optional RSX offload packet copy.
+		const uint64_t read_key = 0, ready_key = 1;
+		const uint32_t timeout = 1000;
+		VkWin32KeyedMutexAcquireReleaseInfoKHR keyed{};
+		if (submit_info.acquire_keyed || submit_info.release_keyed)
+		{
+			keyed.sType = VK_STRUCTURE_TYPE_WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR;
+			keyed.acquireCount = submit_info.acquire_keyed ? 1 : 0;
+			keyed.pAcquireSyncs = &submit_info.acquire_keyed;
+			keyed.pAcquireKeys = &read_key;
+			keyed.pAcquireTimeouts = &timeout;
+			keyed.releaseCount = submit_info.release_keyed ? 1 : 0;
+			keyed.pReleaseSyncs = &submit_info.release_keyed;
+			keyed.pReleaseKeys = &ready_key;
+			info.pNext = &keyed;
+		}
+#endif
 		vkQueueSubmit(submit_info.queue, 1, &info, submit_info.pfence->handle);
 		release_global_submit_lock();
 
