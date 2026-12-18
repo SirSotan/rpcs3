@@ -31,7 +31,7 @@ namespace vk
 		};
 
 		VkDevice dev{};
-		slot slots[3];
+		slot m_slots[3];
 		slot* writing = nullptr;
 		std::uint64_t produced = 0;
 		std::uint64_t consumed = 0;
@@ -135,7 +135,7 @@ namespace vk
 	public:
 		~pageflip_gpu()
 		{
-			for (auto& entry : slots)
+			for (auto& entry : m_slots)
 			{
 				if (entry.image) vkDestroyImage(dev, entry.image, nullptr);
 				if (entry.memory) vkFreeMemory(dev, entry.memory, nullptr);
@@ -169,7 +169,7 @@ namespace vk
 					return false;
 				break;
 			}
-			for (auto& entry : slots)
+			for (auto& entry : m_slots)
 				if (!import_texture(entry, gpu))
 					return false;
 			return true;
@@ -185,7 +185,7 @@ namespace vk
 			if (first)
 			{
 				writing = nullptr;
-				for (auto& entry : slots)
+				for (auto& entry : m_slots)
 				{
 					if (!entry.serial.load(std::memory_order_acquire))
 					{
@@ -248,7 +248,7 @@ namespace vk
 			bool& stereo, bool& invert, bool& markers)
 		{
 			const auto before = consumed;
-			for (auto& entry : slots)
+			for (auto& entry : m_slots)
 			{
 				const auto serial = entry.serial.load(std::memory_order_acquire);
 				if (!serial)
