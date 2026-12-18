@@ -1,10 +1,41 @@
 #include "../rpcs3/Emu/RSX/VK/vkutils/pageflip_clock.h"
+#include "../rpcs3/Emu/RSX/pageflip_controls.h"
 #include <cassert>
 #include <initializer_list>
 #include <cstdio>
 
 int main()
 {
+	// Both defaults, independent toggles, mid-pair input, repeated pairs and restart.
+	for (bool inverted : {false, true})
+	{
+		for (bool marked : {false, true})
+		{
+			using namespace rsx::pageflip;
+			reset();
+			pair_controls state;
+			state.latch(true);
+			assert(state.inverted(inverted) == inverted && state.marked(marked) == marked);
+			assert(toggle(invert, inverted) == !inverted);
+			state.latch(false);
+			assert(state.inverted(inverted) == inverted);
+			state.latch(true);
+			assert(state.inverted(inverted) != inverted && state.marked(marked) == marked);
+			assert(toggle(markers, marked) == !marked);
+			state.latch(true);
+			assert(state.inverted(inverted) != inverted && state.marked(marked) != marked);
+			assert(toggle(invert, inverted) == inverted);
+			assert(toggle(markers, marked) == marked);
+			state.latch(true);
+			assert(state.inverted(inverted) == inverted && state.marked(marked) == marked);
+			toggle(invert, inverted);
+			reset();
+			state.latch(true);
+			assert(state.inverted(inverted) == inverted);
+		}
+	}
+	std::puts("Pageflipping session controls passed");
+
 	for (unsigned hz : {100u, 120u, 144u, 165u, 240u})
 	{
 		for (unsigned fps : {24u, 30u, 60u, 90u})

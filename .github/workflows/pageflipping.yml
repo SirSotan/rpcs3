@@ -1,7 +1,7 @@
 name: Windows Pageflipping
 on:
   push:
-    branches: [feature/pageflipping-gpu]
+    branches: [feature/pageflipping-v2.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -115,7 +115,7 @@ jobs:
       - name: Upload artifacts (7z)
         uses: actions/upload-artifact@main
         with:
-          name: RPCS3 Pageflipping v2 Windows x64
+          name: RPCS3 Pageflipping v2.1 Windows x64
           path: ${{ env.BUILD_ARTIFACTSTAGINGDIRECTORY }}
           if-no-files-found: error
           compression-level: 0
