@@ -40,6 +40,10 @@ void fmt_class_string<shortcut>::format(std::string& out, u64 arg)
 		case shortcut::gw_volume_down: return "gw_volume_down";
 		case shortcut::gw_voice_chat_mute: return "gw_voice_chat_mute";
 		case shortcut::gw_toggle_mouse_gyro: return "gw_toggle_mouse_gyro";
+#ifdef _WIN32
+		case shortcut::gw_pageflip_invert: return "gw_pageflip_invert";
+		case shortcut::gw_pageflip_markers: return "gw_pageflip_markers";
+#endif
 		case shortcut::count: return "count";
 		}
 
@@ -93,6 +97,10 @@ shortcut_settings::shortcut_settings()
 		{ shortcut::gw_volume_up, shortcut_info{ "gw_volume_up", tr("Volume Up"), "Ctrl+Shift++", shortcut_handler_id::game_window, true } },
 		{ shortcut::gw_volume_down, shortcut_info{ "gw_volume_down", tr("Volume Down"), "Ctrl+Shift+-", shortcut_handler_id::game_window, true } },
 		{ shortcut::gw_voice_chat_mute, shortcut_info{ "gw_voice_chat_mute", tr("Mute/Unmute Voice Chat Microphone"), "Ctrl+Shift+V", shortcut_handler_id::game_window, false } },
+#ifdef _WIN32
+		{ shortcut::gw_pageflip_invert, shortcut_info{ "gw_pageflip_invert", tr("Pageflipping: Swap Left and Right Eyes"), "F8", shortcut_handler_id::game_window, false } },
+		{ shortcut::gw_pageflip_markers, shortcut_info{ "gw_pageflip_markers", tr("Pageflipping: Toggle L/R Markers"), "F9", shortcut_handler_id::game_window, false } },
+#endif
 		{ shortcut::gw_toggle_mouse_gyro, shortcut_info{ "gw_toggle_mouse_gyro", tr("Toggle Mouse-based Gyro"), "Ctrl+G", shortcut_handler_id::game_window, false } },
 	})
 {

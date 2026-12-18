@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pageflip_clock.h"
+#include "../../pageflip_controls.h"
 
 #include <d3d11.h>
 #include <dxgi1_3.h>
@@ -29,6 +30,7 @@ namespace vk
 			std::vector<std::uint32_t> pixels;
 			bool stereo = false;
 			bool invert = false;
+			bool markers = false;
 		};
 
 		std::mutex mutex;
@@ -109,12 +111,29 @@ namespace vk
 					return hr;
 			}
 
+			// Keep both cached eye images clean. F9 can then hide the marker
+			// immediately even when the game has stopped producing frames.
+			ComPtr<ID3D11Texture2D> labels[2];
+			texture.Width = 40;
+			texture.Height = 56;
+			texture.Usage = D3D11_USAGE_IMMUTABLE;
+			texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+			for (UINT i = 0; i < 2; ++i)
+			{
+				std::uint32_t glyph[40 * 56]{};
+				mark(glyph, 40, 56, i != 0);
+				const D3D11_SUBRESOURCE_DATA data{glyph, 160, 0};
+				if (FAILED(hr = device->CreateTexture2D(&texture, &data, &labels[i])))
+					return hr;
+			}
+
 			const HANDLE latency = timed->GetFrameLatencyWaitableObject();
 			if (!latency)
 				return E_FAIL;
 
 			frame active;
 			pageflip_clock clock;
+			::rsx::pageflip::pair_controls controls;
 			bool loaded = false;
 			bool feedback = false;
 			UINT unverified = 0;
@@ -191,16 +210,17 @@ namespace vk
 					previous_id = 0;
 				}
 
+				controls.latch(!loaded || !clock.right());
+
 				// Replace both eyes together, only at the start of a physical cycle.
 				bool upload = false;
 #ifdef VK_KHR_win32_keyed_mutex
 				if (gpu && (!loaded || !clock.right()))
 				{
-					bool markers = false;
 					const auto deadline = GetTickCount64() + 2000;
 					do
 					{
-						hr = gpu->consume(context.Get(), eyes[0].Get(), eyes[1].Get(), active.stereo, active.invert, markers);
+						hr = gpu->consume(context.Get(), eyes[0].Get(), eyes[1].Get(), active.stereo, active.invert, active.markers);
 						if (hr != S_FALSE || loaded || stopping.load())
 							break;
 						Sleep(1);
@@ -214,16 +234,6 @@ namespace vk
 					{
 						loaded = true;
 						++pairs;
-						if (markers && active.stereo)
-						{
-							const D3D11_BOX box{0, 0, 0, width < 40 ? width : 40, height < 56 ? height : 56, 1};
-							for (UINT i = 0; i < 2; ++i)
-							{
-								std::uint32_t glyph[40 * 56]{};
-								mark(glyph, 40, 56, i != 0);
-								context->UpdateSubresource(eyes[i].Get(), 0, &box, glyph, 160, 0);
-							}
-						}
 					}
 					else
 						++repeats;
@@ -262,8 +272,13 @@ namespace vk
 				// Start in mono while the first statistics arrive. On systems without
 				// feedback, retain paced alternation but report it as unverified.
 				const bool alternate = active.stereo && (feedback || unverified >= 12);
-				const bool right = alternate && (clock.right() != active.invert);
+				const bool right = alternate && (clock.right() != controls.inverted(active.invert));
 				context->CopyResource(back.Get(), eyes[right ? 1 : 0].Get());
+				if (active.stereo && controls.marked(active.markers))
+				{
+					const D3D11_BOX box{0, 0, 0, width < 40 ? width : 40, height < 56 ? height : 56, 1};
+					context->CopySubresourceRegion(back.Get(), 0, 0, 0, 0, labels[right ? 1 : 0].Get(), 0, &box);
+				}
 				hr = chain->Present(1, 0);
 				if (FAILED(hr))
 					break;
@@ -312,11 +327,7 @@ namespace vk
 			std::memcpy(staging.pixels.data(), src, staging.pixels.size() * sizeof(std::uint32_t));
 			staging.stereo = stereo;
 			staging.invert = invert;
-			if (markers && stereo)
-			{
-				mark(staging.pixels.data(), width, height, false);
-				mark(staging.pixels.data() + area, width, height, true);
-			}
+			staging.markers = markers;
 			{
 				std::lock_guard lock(mutex);
 				std::swap(staging, pending);

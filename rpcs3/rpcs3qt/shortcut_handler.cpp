@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "shortcut_handler.h"
 #include "gui_settings.h"
+#include "Emu/system_config.h"
 
 LOG_CHANNEL(shortcut_log, "Shortcuts");
 
@@ -17,6 +18,14 @@ shortcut_handler::shortcut_handler(gui::shortcuts::shortcut_handler_id handler_i
 		{
 			continue;
 		}
+
+#ifdef _WIN32
+		// Leave these keys available to games using a PS3 keyboard in other modes.
+		if ((shortcut_key == gui::shortcuts::shortcut::gw_pageflip_invert || shortcut_key == gui::shortcuts::shortcut::gw_pageflip_markers) &&
+			(g_cfg.video.renderer != video_renderer::vulkan || !g_cfg.video.stereo_enabled ||
+				g_cfg.video.stereo_render_mode != stereo_render_mode_options::pageflipping))
+			continue;
+#endif
 
 		QKeySequence key_sequence = sc_settings.get_key_sequence(info, gui_settings);
 

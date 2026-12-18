@@ -49,6 +49,10 @@ namespace gui
 			gw_volume_down,
 			gw_voice_chat_mute,
 			gw_toggle_mouse_gyro,
+#ifdef _WIN32
+			gw_pageflip_invert,
+			gw_pageflip_markers,
+#endif
 
 			count
 		};

@@ -17,6 +17,7 @@
 #include "Emu/Cell/Modules/cellAudio.h"
 #include "Emu/Cell/lv2/sys_rsxaudio.h"
 #include "Emu/RSX/RSXThread.h"
+#include "Emu/RSX/pageflip_controls.h"
 #include "Emu/RSX/Utils/image_utils.hpp"
 #include "Emu/RSX/Utils/rsx_utils.h"
 #include "Emu/RSX/Overlays/overlay_message.h"
@@ -74,6 +75,7 @@ gs_frame::gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon,
 	, m_start_games_fullscreen(force_fullscreen)
 	, m_renderer(g_cfg.video.renderer)
 {
+	rsx::pageflip::reset();
 	m_window_title = Emu.GetFormattedTitle(0);
 
 	if (g_cfg_recording.load())
@@ -390,6 +392,26 @@ void gs_frame::handle_shortcut(gui::shortcuts::shortcut shortcut_key, const QKey
 		g_user_asked_for_frame_capture = true;
 		break;
 	}
+#ifdef _WIN32
+	case gui::shortcuts::shortcut::gw_pageflip_invert:
+	case gui::shortcuts::shortcut::gw_pageflip_markers:
+	{
+		if (m_renderer != video_renderer::vulkan || !g_cfg.video.stereo_enabled ||
+			g_cfg.video.stereo_render_mode != stereo_render_mode_options::pageflipping)
+			break;
+
+		const bool eyes = shortcut_key == gui::shortcuts::shortcut::gw_pageflip_invert;
+		const bool enabled = eyes
+			? rsx::pageflip::toggle(rsx::pageflip::invert, g_cfg.video.pageflip_invert.get())
+			: rsx::pageflip::toggle(rsx::pageflip::markers, g_cfg.video.pageflip_diagnostic.get());
+		const QString message = eyes
+			? (enabled ? tr("3D: Eyes swapped") : tr("3D: Normal eye order"))
+			: (enabled ? tr("3D: L/R markers on") : tr("3D: L/R markers off"));
+		gui_log.notice("Pageflip: %s", message.toStdString());
+		rsx::overlays::queue_message(message.toStdString(), 1'500'000, {}, rsx::overlays::message_pin_location::top_right);
+		break;
+	}
+#endif
 	case gui::shortcuts::shortcut::gw_frame_limit:
 	{
 		g_disable_frame_limit = !g_disable_frame_limit;
